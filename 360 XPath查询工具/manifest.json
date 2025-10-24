@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "XPath查询工具",
+  "version": "1.1.3",
+  "description": "帮助您在开发者工具面板里，轻松地提取、编辑和分析 XPath。",
+  "default_locale": "zh_CN",
+
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+
+  "permissions": [
+    "scripting",
+    "tabs",
+    "contextMenus",
+    "notifications"
+  ],
+
+  "host_permissions": [
+    "<all_urls>"
+  ],
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "action": {
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png"
+    },
+    "default_title": "XPath查询工具"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "css": ["content/style.css"],
+      "js": ["content/content.js"]
+    }
+  ],
+
+  "web_accessible_resources": [
+    {
+      "resources": ["enable.js"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+
+  "devtools_page": "devtools.html"
+}

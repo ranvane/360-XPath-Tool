@@ -1,0 +1,13 @@
+{
+   "extDesc": {
+      "description": "",
+      "message": "帮助你在chrome devtools里查找,分析,获取 xPath。"
+   },
+   "extName": {
+      "description": "",
+      "message": "xPath Finder - xPath助手"
+   },
+   "noPanel": {
+      "message": "请先打开开发者工具(按F12)"
+   }
+}

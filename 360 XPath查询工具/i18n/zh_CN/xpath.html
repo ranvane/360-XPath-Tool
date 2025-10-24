@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8">
+	<title>xPath Finder</title>
+	<style>
+	body{ font-family: Verdana,Geneva,Arial,Helvetica,sans-serif; padding: 2px 15px; height: 100%; }
+	ul, ol{ list-style: none outside none; font-size: 14px; margin: 10px 0; padding: 5px 0;}
+	a{ text-decoration: none; color: #0c5ea3;}
+	
+	.clearfix:before, .clearfix:after { content: ""; display: table; }
+	.clearfix:after { clear: both }
+	.clearfix { zoom: 1 }
+
+	#query-box, #results-box {
+		width:50%;
+		height:100%;
+		float:left;
+	}
+	
+	#query-box textarea, #results-box textarea{
+		width:95%;
+		height:100%;
+	}
+	</style>
+	<script src="../../panel.js"></script>
+</head>
+<body>
+	<div id="content" class="clearfix">
+		<div id="query-box">
+			<div class="box-name">路径:(<a href="#" id="enablecon">恢复右键</a>)</div>
+			<textarea id="query" placeholder='你可以在此输入xPath路径或者在页面里点击右键选择"Get xPath"'></textarea>
+		</div>
+		<div id="results-box">
+			<div class="box-name">结果 (<span id="node-count"></span>):</div>
+			<textarea id="results" readonly="readonly"></textarea>
+		</div>
+	</div>
+</body>
+</html>
