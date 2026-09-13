@@ -2,6 +2,9 @@ console.log("[360XPath] panel.js 调用");
 // Global variables.
 var enableEl, queryEl, resultsEl, nodeCountEl, nodeCountText;
 var port; // 存储端口连接
+var useSmartQuery = false; // 当前是否使用智能缩写模式
+var originalQuery = '';     // 原始完整 XPath
+var smartQuery = '';        // 智能缩写 XPath
 
 // Used by handleMouseMove() to enforce a cooldown period on relocate.
 var mostRecentRelocateTimeInMs = 0;
@@ -27,8 +30,12 @@ var evaluateQuery = function() {
   }
 };
 
-var enableconQuery = function() {
+var enableconQuery = function(event) {
   console.log("[360XPath] panel.js enableconQuery 调用");
+  if (event) {
+    // 阻止 <a href="#"> 的默认跳转行为
+    event.preventDefault();
+  }
   if (!port) {
     console.warn("[360XPath] panel.js 端口未连接");
     return;
@@ -66,8 +73,11 @@ function init(){
     if (queryEl && enableEl) {
         queryEl.addEventListener('keyup', evaluateQuery);
         queryEl.addEventListener('mouseup', evaluateQuery);
-        enableEl.addEventListener('keyup', enableconQuery);
-        enableEl.addEventListener('mouseup', enableconQuery);
+        enableEl.addEventListener('click', enableconQuery);
+        var toggleBtn = document.getElementById('toggle-btn');
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', window.toggleMode);
+        }
         console.log("[360XPath] panel.js 事件监听器已绑定");
     } else {
         console.error("[360XPath] panel.js 无法找到必要的元素");
@@ -77,13 +87,33 @@ function init(){
 }
 
 /**
- * 渲染数据
+ * 切换原始/智能 XPath 模式
  */
+window.toggleMode = function() {
+  useSmartQuery = !useSmartQuery;
+  var btn = document.getElementById('toggle-btn');
+  if (btn) {
+    btn.textContent = useSmartQuery ? '原始' : '智能';
+    btn.title = useSmartQuery ? '切换到原始 XPath（完整路径）' : '切换到智能 XPath（缩写路径）';
+  }
+  // 切换后立即更新 textarea 显示
+  if (queryEl) {
+    queryEl.value = useSmartQuery ? smartQuery : originalQuery;
+  }
+};
 function render( request ){
     console.log("[360XPath] panel.js 渲染数据:", request);
     if( request.command == 'update' ) {
-        if (request['query'] !== null && queryEl) {
-          queryEl.value = request['query'];
+        // 存储两种版本的 XPath
+        if (request['query'] !== null) {
+          originalQuery = request['query'] || '';
+        }
+        if (request['smartQuery'] !== null) {
+          smartQuery = request['smartQuery'] || '';
+        }
+        // 根据当前模式显示对应的 XPath
+        if (queryEl) {
+          queryEl.value = useSmartQuery ? smartQuery : originalQuery;
         }
         if (request['results'] !== null && resultsEl) {
           resultsEl.value = request['results'][0];

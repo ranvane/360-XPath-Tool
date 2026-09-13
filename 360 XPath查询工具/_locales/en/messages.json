@@ -1,0 +1,13 @@
+{
+   "extDesc": {
+      "description": "",
+      "message": "Find, analyze and get xPath in Chrome DevTools."
+   },
+   "extName": {
+      "description": "",
+      "message": "xPath Finder - xPath Assistant"
+   },
+   "noPanel": {
+      "message": "Please open DevTools first (press F12)"
+   }
+}

@@ -1,8 +1,13 @@
 var clickedEl = null;
 
-document.addEventListener("mousedown", function(event){
-         clickedEl = event.target;
-}, true);
+// 防止重复注入叠加监听器：background 在 content script 缺失时会自动重注入本文件，
+// 若页面 isolated world 仍在（极少数场景），重复注册会导致 mousedown/onMessage 叠加。
+if (!window.__xpathFinderMouseBound) {
+  window.__xpathFinderMouseBound = true;
+  document.addEventListener("mousedown", function(event){
+           clickedEl = event.target;
+  }, true);
+}
 
 // Extension namespace.
 var xh = xh || {};
@@ -12,6 +17,7 @@ var xh = xh || {};
 // Generic helper functions and constants
 
 xh.query_ = "";
+xh.smartQuery_ = "";  // 智能缩写版 XPath
 
 xh.bind = function(object, method) {
   return function() {
@@ -70,6 +76,61 @@ xh.makeQueryForElement = function(el) {
     query = '/' + component + query;
   }
   return query;
+};
+
+/**
+ * 生成智能缩写版 XPath
+ * 策略：用最少字符唯一标识目标元素
+ */
+xh.makeSmartQueryForElement = function(el) {
+  // 1. 有 id → 最短
+  if (el.id) {
+    return '//*[@id=\'' + el.id + '\']';
+  }
+
+  var tag = el.tagName.toLowerCase();
+
+  // 2. 单独标签名就能唯一标识
+  if (document.querySelectorAll(tag).length === 1) {
+    return '//' + tag;
+  }
+
+  // 3. tag+class 能唯一标识
+  if (el.className && typeof el.className === 'string' && el.className.trim()) {
+    try {
+      var sel = tag + '.' + el.className.trim().split(/\s+/).join('.');
+      if (document.querySelectorAll(sel).length === 1) {
+        return '//' + tag + '[@class=\'' + el.className + '\']';
+      }
+    } catch (e) {}
+  }
+
+  // 4. 向上找最近的 id 祖先，用 //*[@id='x']//tag 截断
+  var current = el.parentNode;
+  while (current && current.nodeType === Node.ELEMENT_NODE) {
+    if (current.id) {
+      return '//*[@id=\'' + current.id + '\']//' + tag;
+    }
+    current = current.parentNode;
+  }
+
+  // 5. 向上找最近的 class 祖先
+  current = el.parentNode;
+  while (current && current.nodeType === Node.ELEMENT_NODE) {
+    if (current.className && typeof current.className === 'string' && current.className.trim()) {
+      try {
+        var pTag = current.tagName.toLowerCase();
+        var pSel = pTag + '.' + current.className.trim().split(/\s+/).join('.');
+        if (document.querySelectorAll(pSel).length === 1) {
+          return '//' + pTag + '[@class=\'' + current.className + '\']//' + tag;
+        }
+      } catch (e) {}
+    }
+    current = current.parentNode;
+  }
+
+  // 6. 回退：完整路径（无更短方案）
+  return xh.makeQueryForElement(el);
 };
 
 xh.highlightNodes = function(nodes) {
@@ -143,6 +204,7 @@ xh.evaluateQuery = function(query) {
 xh.updateQueryAndBar_ = function(el) {
   xh.clearHighlights();
   xh.query_ = el ? xh.makeQueryForElement(el) : '';
+  xh.smartQuery_ = el ? xh.makeSmartQueryForElement(el) : '';
   this.updateBar_(true);
 };
 
@@ -151,6 +213,7 @@ xh.updateBar_ = function(update_query) {
   var request = {
     'command': 'update',
     'query': update_query ? xh.query_ : null,
+    'smartQuery': update_query ? xh.smartQuery_ : null,
     'results': results
   };
   console.log("[360XPath] content.js 发送消息到 background:", request);
@@ -161,24 +224,28 @@ xh.updateBar_ = function(update_query) {
   });
 };
 
-chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
-    console.log("[360XPath] content.js 收到消息:", request);
-    switch ( request.command ) {
-        case 'evaluate':
-            xh.query_ = request['query'];
-            xh.clearHighlights();
-            xh.updateBar_(false);
-            break;
-        case 'getXPath':
-            console.log("[360XPath] getXPath 命令，目标元素:", clickedEl);
-            xh.updateQueryAndBar_(clickedEl);
-            break;
-        case 'clearHighlights':
-            // 清除高亮显示
-            xh.clearHighlights();
-            console.log("[360XPath] 已清除页面高亮显示");
-            break;
-    }
-    // 返回true表示异步响应
-    return true;
-});
+if (!window.__xpathFinderMessageBound) {
+  window.__xpathFinderMessageBound = true;
+  chrome.runtime.onMessage.addListener(function(request, sender, sendResponse) {
+      console.log("[360XPath] content.js 收到消息:", request);
+      switch ( request.command ) {
+          case 'evaluate':
+              xh.query_ = request['query'];
+              xh.clearHighlights();
+              xh.updateBar_(false);
+              break;
+          case 'getXPath':
+              console.log("[360XPath] getXPath 命令，目标元素:", clickedEl);
+              xh.updateQueryAndBar_(clickedEl);
+              break;
+          case 'clearHighlights':
+              // 清除高亮显示
+              xh.clearHighlights();
+              console.log("[360XPath] 已清除页面高亮显示");
+              break;
+      }
+      // 同步应答并返回 false，避免 return true 却无应答导致发送方报 "message port closed"
+      sendResponse({ status: 'ok' });
+      return false;
+  });
+}
