@@ -16,8 +16,7 @@ var xh = xh || {};
 ////////////////////////////////////////////////////////////////////////////////
 // Generic helper functions and constants
 
-xh.query_ = "";
-xh.smartQuery_ = "";  // 智能缩写版 XPath
+xh.query_ = "";  // 当前生效的 XPath 表达式（求值、生成缩写均以它为准）
 
 xh.bind = function(object, method) {
   return function() {
@@ -201,19 +200,56 @@ xh.evaluateQuery = function(query) {
   return [str, nodeCount];
 };
 
-xh.updateQueryAndBar_ = function(el) {
-  xh.clearHighlights();
-  xh.query_ = el ? xh.makeQueryForElement(el) : '';
-  xh.smartQuery_ = el ? xh.makeSmartQueryForElement(el) : '';
-  this.updateBar_(true);
+/**
+ * 把 XPath 表达式解析成唯一的元素节点。
+ * @param {string} query XPath 表达式
+ * @returns {Element|null} 命中的元素节点；表达式非法、或命中的是属性/文本等非元素节点时返回 null
+ */
+xh.resolveNode_ = function(query) {
+  try {
+    var result = document.evaluate(query, document, null,
+                                    XPathResult.FIRST_ORDERED_NODE_TYPE, null);
+    return result.singleNodeValue;
+  } catch (e) {
+    return null;
+  }
 };
 
-xh.updateBar_ = function(update_query) {
+/**
+ * 模式按钮的现算入口：把路径框当前的表达式解析成元素节点，
+ * 再按目标模式重新生成表达式（智能缩写 / 完整路径）覆盖回路径框。
+ * 解析不出元素节点时保持路径框原样，只刷新结果框（显示非法表达式提示）。
+ * @param {string} query 路径框当前的表达式
+ * @param {string} mode 'smart' 生成智能缩写，'original' 生成完整路径
+ */
+xh.transformQuery_ = function(query, mode) {
+  var node = xh.resolveNode_(query);
+  if (!node || node.nodeType !== Node.ELEMENT_NODE) {
+    console.log('[360XPath] 表达式无法定位到元素节点，保持路径框原样:', query);
+    xh.query_ = query;
+    xh.report_(null);
+    return;
+  }
+  xh.report_(mode === 'smart' ? xh.makeSmartQueryForElement(node)
+                              : xh.makeQueryForElement(node));
+};
+
+/**
+ * 唯一的回传出口：按当前表达式求值，再把结果（必要时连同新表达式）发回面板。
+ * @param {string|null} displayQuery 非 null 时表示覆盖面板路径框的内容；
+ *        为 null 时只回传结果，不动路径框
+ */
+xh.report_ = function(displayQuery) {
+  // displayQuery 非 null 同时意味着"切换当前生效的表达式"
+  if (displayQuery !== null) {
+    xh.query_ = displayQuery;
+  }
+  // 每次回传都对应一次全新求值，先清掉上一次的高亮，避免同一节点被反复叠加高亮类
+  xh.clearHighlights();
   var results = xh.query_ ? xh.evaluateQuery(xh.query_) : ['', 0];
   var request = {
     'command': 'update',
-    'query': update_query ? xh.query_ : null,
-    'smartQuery': update_query ? xh.smartQuery_ : null,
+    'query': displayQuery,
     'results': results
   };
   console.log("[360XPath] content.js 发送消息到 background:", request);
@@ -230,13 +266,19 @@ if (!window.__xpathFinderMessageBound) {
       console.log("[360XPath] content.js 收到消息:", request);
       switch ( request.command ) {
           case 'evaluate':
+              // 用户编辑了路径框：只更新当前表达式并回传结果，不覆盖路径框
               xh.query_ = request['query'];
-              xh.clearHighlights();
-              xh.updateBar_(false);
+              xh.report_(null);
+              break;
+          case 'transform':
+              // 模式按钮：对路径框当前表达式现算，结果覆盖回路径框
+              xh.transformQuery_(request['query'], request['mode']);
               break;
           case 'getXPath':
+              // 右键 Get xPath：算出命中元素的完整路径并覆盖路径框；
+              // 未捕获到元素时传 null，保留用户原有的表达式不被清空
               console.log("[360XPath] getXPath 命令，目标元素:", clickedEl);
-              xh.updateQueryAndBar_(clickedEl);
+              xh.report_(clickedEl ? xh.makeQueryForElement(clickedEl) : null);
               break;
           case 'clearHighlights':
               // 清除高亮显示

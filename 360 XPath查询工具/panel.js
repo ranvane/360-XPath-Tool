@@ -2,15 +2,19 @@ console.log("[360XPath] panel.js 调用");
 // Global variables.
 var enableEl, queryEl, resultsEl, nodeCountEl, nodeCountText;
 var port; // 存储端口连接
-var useSmartQuery = false; // 当前是否使用智能缩写模式
-var originalQuery = '';     // 原始完整 XPath
-var smartQuery = '';        // 智能缩写 XPath
+var targetSmartMode = true;  // 模式按钮的目标：点击后路径框会被改写成智能缩写(true)或完整路径(false)
+var evaluateTimer = null;    // 路径框编辑后的求值防抖定时器
+var EVALUATE_DEBOUNCE_MS = 200;
 
 // Used by handleMouseMove() to enforce a cooldown period on relocate.
 var mostRecentRelocateTimeInMs = 0;
 
-var evaluateQuery = function() {
-  console.log("[360XPath] panel.js evaluateQuery 调用");
+/**
+ * 请求页面对指定表达式求值，结果由页面回传后写入结果框，本函数不直接碰结果框。
+ * @param {string} query 待求值的 XPath 表达式
+ */
+var evaluateQuery = function(query) {
+  console.log("[360XPath] panel.js evaluateQuery 调用:", query);
   if (!port) {
     console.warn("[360XPath] panel.js 端口未连接");
     return;
@@ -18,7 +22,7 @@ var evaluateQuery = function() {
   
   var request = {
     'command': 'evaluate',
-    'query': queryEl ? queryEl.value : '',
+    'query': query,
     'tabId': chrome.devtools.inspectedWindow.tabId
   };
   console.log("[360XPath] panel.js 发送 evaluate 请求:", request);
@@ -29,6 +33,43 @@ var evaluateQuery = function() {
     console.error("[360XPath] panel.js 发送 evaluate 请求失败:", e);
   }
 };
+
+/**
+ * 路径框编辑防抖：连续敲击只在停顿后求值一次。
+ * 不防抖的话每个字符都会触发一次 clearHighlights + document.evaluate，页面高亮会疯狂闪烁。
+ */
+function onQueryInput() {
+  if (evaluateTimer) {
+    clearTimeout(evaluateTimer);
+  }
+  evaluateTimer = setTimeout(function() {
+    evaluateTimer = null;
+    evaluateQuery(queryEl ? queryEl.value : '');
+  }, EVALUATE_DEBOUNCE_MS);
+}
+
+/**
+ * 模式按钮专用：请求页面按目标模式对路径框当前表达式现算，结果由页面覆盖回路径框。
+ * @param {string} mode 'smart' 生成智能缩写，'original' 生成完整路径
+ */
+function requestTransform(mode) {
+  if (!port) {
+    console.warn("[360XPath] panel.js 端口未连接");
+    return;
+  }
+  var request = {
+    'command': 'transform',
+    'query': queryEl ? queryEl.value : '',
+    'mode': mode,
+    'tabId': chrome.devtools.inspectedWindow.tabId
+  };
+  console.log("[360XPath] panel.js 发送 transform 请求:", request);
+  try {
+    port.postMessage(request);
+  } catch (e) {
+    console.error("[360XPath] panel.js 发送 transform 请求失败:", e);
+  }
+}
 
 var enableconQuery = function(event) {
   console.log("[360XPath] panel.js enableconQuery 调用");
@@ -71,8 +112,7 @@ function init(){
     }
     
     if (queryEl && enableEl) {
-        queryEl.addEventListener('keyup', evaluateQuery);
-        queryEl.addEventListener('mouseup', evaluateQuery);
+        queryEl.addEventListener('input', onQueryInput);
         enableEl.addEventListener('click', enableconQuery);
         var toggleBtn = document.getElementById('toggle-btn');
         if (toggleBtn) {
@@ -87,33 +127,33 @@ function init(){
 }
 
 /**
- * 切换原始/智能 XPath 模式
+ * 模式按钮：只处理路径框当前的表达式 —— 请求页面按目标模式现算后覆盖回路径框。
+ * 按钮文字表示"点击后将生成什么"，因此先用旧目标算出本次模式，再翻转目标。
  */
 window.toggleMode = function() {
-  useSmartQuery = !useSmartQuery;
+  var mode = targetSmartMode ? 'smart' : 'original';
+  targetSmartMode = !targetSmartMode;
+
   var btn = document.getElementById('toggle-btn');
   if (btn) {
-    btn.textContent = useSmartQuery ? '原始' : '智能';
-    btn.title = useSmartQuery ? '切换到原始 XPath（完整路径）' : '切换到智能 XPath（缩写路径）';
+    btn.textContent = targetSmartMode ? '智能' : '原始';
+    btn.title = targetSmartMode ? '把路径框中的表达式缩写为智能 XPath'
+                                 : '把路径框中的表达式还原为完整路径';
   }
-  // 切换后立即更新 textarea 显示
-  if (queryEl) {
-    queryEl.value = useSmartQuery ? smartQuery : originalQuery;
-  }
+  requestTransform(mode);
 };
 function render( request ){
     console.log("[360XPath] panel.js 渲染数据:", request);
     if( request.command == 'update' ) {
-        // 存储两种版本的 XPath
-        if (request['query'] !== null) {
-          originalQuery = request['query'] || '';
-        }
-        if (request['smartQuery'] !== null) {
-          smartQuery = request['smartQuery'] || '';
-        }
-        // 根据当前模式显示对应的 XPath
-        if (queryEl) {
-          queryEl.value = useSmartQuery ? smartQuery : originalQuery;
+        // query 非 null 表示页面要求覆盖路径框：右键 Get xPath 拿到了新表达式，
+        // 或模式按钮现算出了新形态。结果已随本消息带回，只写入、不重复求值。
+        if (request['query'] != null && queryEl) {
+          // 丢弃挂起的编辑求值，否则旧输入会在新表达式之后被求值并覆盖回去
+          if (evaluateTimer) {
+            clearTimeout(evaluateTimer);
+            evaluateTimer = null;
+          }
+          queryEl.value = request['query'];
         }
         if (request['results'] !== null && resultsEl) {
           resultsEl.value = request['results'][0];

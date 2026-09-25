@@ -122,10 +122,11 @@ chrome.runtime.onConnect.addListener(function (port) {
     if (msg.command === 'init') {
       // 登记端口：将 devtools 面板与被检查页面绑定
       ports[msg.tabId] = port;
-    } else if (msg.command === 'evaluate') {
-      // 面板输入 XPath 后，转发给 content script 求值
+    } else if (msg.command === 'evaluate' || msg.command === 'transform') {
+      // 面板与页面之间的两条指令都需 content script 执行：
+      // evaluate —— 对路径框当前表达式求值；transform —— 按模式现算并覆盖路径框
       sendMessageWithInjection(msg.tabId, msg, function (err) {
-        if (err) console.log('发送 evaluate 消息失败:', err);
+        if (err) console.log('发送 ' + msg.command + ' 消息失败:', err);
       });
     } else if (msg.command === 'enablecon') {
       // 在页面主世界中注入 enable.js，启用悬停高亮
