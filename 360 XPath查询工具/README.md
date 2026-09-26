@@ -129,3 +129,4 @@ node tests/highlight-verify.mjs      # 94 项断言，覆盖高亮污染 / 唯�
 | 2026-09-26 | 按「四职责契约」重构交互：路径框改为可编辑并带 0.2 秒防抖实时求值；模式按钮改为对路径框当前表达式现算智能/原始（新增 `transform` 指令）；右键 `Get xPath` 改为直接覆盖路径框；删除面板侧的两份 XPath 快照缓存。新增 `AGENTS.md`、`README.md` |
 | 2026-09-26 | **修复高亮污染 bug**。此前生成的 XPath 会把扩展自己加的高亮 class `chromexPathFinder` 写进 `[@class='...']`，元素一高亮该谓词就全等失配，点「智能 / 原始」后表达式直接定位不到元素。现在改用 `contains(concat(' ', normalize-space(@class), ' '), ' class ')` 按 class 名匹配，多余 class 不影响结果。顺带修掉 SVG 元素高亮不上（`className` 是只读 `SVGAnimatedString`）、`clearHighlights` 删不干净（字符串 `replace` 只能删第一处）、智能缩写降级不校验最终唯一性三个缺陷 |
 | 2026-09-26 | 新增 `tests/highlight-verify.mjs`（Node + linkedom 真实 DOM，94 项断言），覆盖高亮污染、表达式唯一性、清高亮幂等性 |
+| 2026-09-26 | 仓库卫生：`.gitignore` 提升到**仓库根目录**并覆盖 `.omo/`、`.codegraph`，不再把智能体运行期文件（会话续跑记录、codegraph 索引软链）提交进仓库；此前误提交的 6 个文件已从 git 历史中彻底抹除 |

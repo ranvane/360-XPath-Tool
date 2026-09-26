@@ -145,6 +145,10 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 - 使用 `var` 声明，保持 ES5 风格（content script 运行在页面上下文，兼容性优先）
 - 关键逻辑流（分支、异常、循环）要有逐行中文注释
 - 提交前跑 `node --check <文件>` 确认语法
+- **只提交源码**。智能体运行期文件（`.omo/` 会话续跑记录、`.codegraph` 索引软链）与 `node_modules/`、`*.log`
+  一律由**仓库根目录**的 `.gitignore` 拦截。根级规则的 `路径/` 形式对所有层级生效，
+  所以**不要**再往子目录里加 `.gitignore` 副本，否则会出现两处规则各自漂移
+- 提交前用 `git status --porcelain` 扫一眼，确认没有 `.omo/`、`.codegraph` 混进暂存区
 
 ---
 
@@ -154,3 +158,4 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 |---|---|
 | 2026-09-26 | 按「四职责契约」重构：路径框改为纯可编辑 + 200ms 防抖实时求值；模式按钮改为对路径框当前表达式现算（新增 `transform` 指令、`xh.resolveNode_`）；content script 用 `xh.report_()` 统一回传出口，删除 `smartQuery_`/`originalQuery` 快照与 `updateBar_`/`updateQueryAndBar_`；`panel.js` 移除 `keyup`/`mouseup` 盲发求值 |
 | 2026-09-26 | **修复高亮污染 bug**，CSS 版的同类问题（见 `Css-Selector-Tool`）。新增 `xh.getClassList()`（走 `getAttribute('class')`，剔除 `HIGHLIGHT_CLASS`），`elementsShareFamily` / `getElementIndex` / `makeQueryForElement` / `makeSmartQueryForElement` 统一走它；新增 `xh.literal_()` 做 XPath 字面量转义、`xh.classPredicate_()` 生成"按 class 名匹配"谓词、`xh.countMatches_()` 用 `document.evaluate` 做唯一性校验。`highlightNodes` 改用 `classList.add` 并只处理 `Node.ELEMENT_NODE`（XPath 会返回属性/文本节点，它们没有 `classList`），`clearHighlights` 改用 `classList.remove` + 静态快照。新增 `tests/highlight-verify.mjs`（94 项断言，全通过） |
+| 2026-09-26 | **仓库 git 卫生**。此前误把智能体运行期文件提交进仓库：`.omo/run-continuation/*.json`（会话续跑记录，5 个）与 `.codegraph`（指向 `~/.omo/codegraph` 的本机缓存软链，1 个）。处理：(1) `.gitignore` 提升到**仓库根目录**（原先只放在 `360 XPath查询工具/` 里，`.gitignore` 只对所在层级生效，根目录生成的文件仍会被提交），删除子目录那份重复规则，保证单一来源；(2) `git filter-repo --invert-paths` 从全部 6 个历史提交中抹除这 6 个路径，重写所有提交 SHA，`1.0` 标签重指向改写后的等价提交；(3) 远端需 `--force-with-lease` 强推，已克隆过的人必须重新 clone 或 `git fetch && git reset --hard origin/main` |
