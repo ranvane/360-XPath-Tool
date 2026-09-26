@@ -153,3 +153,4 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 | 日期 | 变更 |
 |---|---|
 | 2026-09-26 | 按「四职责契约」重构：路径框改为纯可编辑 + 200ms 防抖实时求值；模式按钮改为对路径框当前表达式现算（新增 `transform` 指令、`xh.resolveNode_`）；content script 用 `xh.report_()` 统一回传出口，删除 `smartQuery_`/`originalQuery` 快照与 `updateBar_`/`updateQueryAndBar_`；`panel.js` 移除 `keyup`/`mouseup` 盲发求值 |
+| 2026-09-26 | **修复高亮污染 bug**，CSS 版的同类问题（见 `Css-Selector-Tool`）。新增 `xh.getClassList()`（走 `getAttribute('class')`，剔除 `HIGHLIGHT_CLASS`），`elementsShareFamily` / `getElementIndex` / `makeQueryForElement` / `makeSmartQueryForElement` 统一走它；新增 `xh.literal_()` 做 XPath 字面量转义、`xh.classPredicate_()` 生成"按 class 名匹配"谓词、`xh.countMatches_()` 用 `document.evaluate` 做唯一性校验。`highlightNodes` 改用 `classList.add` 并只处理 `Node.ELEMENT_NODE`（XPath 会返回属性/文本节点，它们没有 `classList`），`clearHighlights` 改用 `classList.remove` + 静态快照。新增 `tests/highlight-verify.mjs`（94 项断言，全通过） |

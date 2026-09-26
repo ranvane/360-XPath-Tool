@@ -12,9 +12,12 @@ if (!window.__xpathFinderMouseBound) {
 // Extension namespace.
 var xh = xh || {};
 
+// 页面高亮用的 class 名，与 content/style.css 里的选择器保持一致
+var HIGHLIGHT_CLASS = 'chromexPathFinder';
+
 
 ////////////////////////////////////////////////////////////////////////////////
-// Generic helper functions and constants
+// 通用辅助函数与常量
 
 xh.query_ = "";  // 当前生效的 XPath 表达式（求值、生成缩写均以它为准）
 
@@ -24,9 +27,115 @@ xh.bind = function(object, method) {
   };
 };
 
+/**
+ * 读取元素上的 class 列表，已剔除本扩展自己加的高亮 class。
+ *
+ * 两个必须注意的点：
+ * 1. 走 getAttribute('class') 而不是 className 属性 —— SVG 元素的 className 是
+ *    SVGAnimatedString 对象而不是字符串，直接拼接会得到 "[object Object]"，
+ *    生成的 `[@class='[object Object]']` 永远匹配不到任何节点。
+ * 2. 必须剔除高亮 class。生成表达式时目标元素往往还处于高亮状态（evaluateQuery
+ *    刚给它加上的），不过滤就会把 .chromexPathFinder 写进表达式，
+ *    表现为点一次「智能 / 原始」后路径框里多出一段 chromexPathFinder，
+ *    高亮一撤表达式就再也匹配不到任何节点。
+ * @param {Element} el 目标元素
+ * @returns {Array<string>} class 名数组（已剔除高亮 class）
+ */
+xh.getClassList = function(el) {
+  var raw = el.getAttribute ? el.getAttribute('class') : '';
+  if (!raw) {
+    return [];
+  }
+  var all = raw.trim().split(/\s+/);
+  var result = [];
+  for (var i = 0; i < all.length; i++) {
+    if (all[i] && all[i] !== HIGHLIGHT_CLASS) {
+      result.push(all[i]);
+    }
+  }
+  return result;
+};
+
+/**
+ * 取元素规范化后的 class 字符串，供"比较"和"写进表达式"两处共用。
+ * 规范化规则是过滤掉高亮 class 后用单个空格连接，保证：
+ * 判断两个元素是否同族、拼进 [@class='...'] 的文本、拿去 querySelectorAll 探测的文本，
+ * 三者始终是同一份结果，不会各算各的。
+ * @param {Element} el 目标元素
+ * @returns {string} 规范化 class 字符串，无 class 时返回空串
+ */
+xh.getClassString = function(el) {
+  return xh.getClassList(el).join(' ');
+};
+
+/**
+ * 把字符串安全地包成 XPath 字面量。
+ * @param {string} value 待包裹的字符串
+ * @returns {string} XPath 表达式片段
+ */
+xh.literal_ = function(value) {
+  if (value.indexOf("'") === -1) {
+    return "'" + value + "'";
+  }
+  if (value.indexOf('"') === -1) {
+    return '"' + value + '"';
+  }
+  // 两边引号都出现，只能逐段用 concat 拼
+  var pieces = value.split("'");
+  var parts = [];
+  for (var i = 0; i < pieces.length; i++) {
+    if (i > 0) {
+      parts.push('"\'"');
+    }
+    parts.push("'" + pieces[i] + "'");
+  }
+  return 'concat(' + parts.join(', ') + ')';
+};
+
+/**
+ * 拼出"元素带某个 class 名"的 XPath 谓词。
+ *
+ * 这里不能用 `[@class='a b']`。XPath 的字符串相等是**全等**比对，
+ * 而扩展自己会给命中节点加一个高亮 class，全等比对会立刻失配：
+ * 表达式刚生成时能定位到元素，元素一被高亮就再也定位不到了，
+ * 表现为点一次「智能 / 原始」后按钮像是失灵、结果框冒出 [NULL]。
+ * contains(concat(' ', normalize-space(@class), ' '), ' a ') 才是"按 class 名匹配"，
+ * 多余的 class 不影响结果，与 CSS 的 `.a` 语义一致。
+ * 元素有多个 class 时用 and 串起来，每个都要命中。
+ * @param {Element} el 目标元素
+ * @returns {string} 形如 "[contains(concat(' ', normalize-space(@class), ' '), ' a ')]" 的谓词，无 class 时返回空串
+ */
+xh.classPredicate_ = function(el) {
+  var classes = xh.getClassList(el);
+  if (classes.length === 0) {
+    return '';
+  }
+  var conditions = [];
+  for (var i = 0; i < classes.length; i++) {
+    conditions.push("contains(concat(' ', normalize-space(@class), ' '), ' " + classes[i] + " ')");
+  }
+  return '[' + conditions.join(' and ') + ']';
+};
+
+/**
+ * 数一条 XPath 在当前文档里命中多少个节点，用于智能缩小时的唯一性校验。
+ * 表达式非法时返回 -1，语义是"不唯一"，从而不会返回一条不可用的表达式。
+ * @param {string} query XPath 表达式
+ * @returns {number} 命中节点数，-1 表示表达式非法
+ */
+xh.countMatches_ = function(query) {
+  try {
+    var result = document.evaluate(query, document, null,
+                                    XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    return result.snapshotLength;
+  } catch (e) {
+    return -1;
+  }
+};
+
 xh.elementsShareFamily = function(primaryEl, siblingEl) {
   if (primaryEl.tagName === siblingEl.tagName &&
-      (!primaryEl.className || primaryEl.className === siblingEl.className) &&
+      xh.getClassString(primaryEl) === xh.getClassString(siblingEl) &&
       (!primaryEl.id || primaryEl.id === siblingEl.id)) {
     return true;
   }
@@ -34,9 +143,6 @@ xh.elementsShareFamily = function(primaryEl, siblingEl) {
 };
 
 xh.getElementIndex = function(el) {
-  var className = el.className;
-  var id = el.id;
-
   var index = 1;  // XPath is one-indexed
   var sib;
   for (sib = el.previousSibling; sib; sib = sib.previousSibling) {
@@ -61,9 +167,9 @@ xh.makeQueryForElement = function(el) {
     var component = el.tagName.toLowerCase();
     var index = xh.getElementIndex(el);
     if (el.id) {
-      component += '[@id=\'' + el.id + '\']';
-    } else if (el.className) {
-      component += '[@class=\'' + el.className + '\']';
+      component += '[@id=' + xh.literal_(el.id) + ']';
+    } else {
+      component += xh.classPredicate_(el);
     }
     if (index >= 1) {
       component += '[' + index + ']';
@@ -84,7 +190,7 @@ xh.makeQueryForElement = function(el) {
 xh.makeSmartQueryForElement = function(el) {
   // 1. 有 id → 最短
   if (el.id) {
-    return '//*[@id=\'' + el.id + '\']';
+    return '//*[@id=' + xh.literal_(el.id) + ']';
   }
 
   var tag = el.tagName.toLowerCase();
@@ -95,35 +201,38 @@ xh.makeSmartQueryForElement = function(el) {
   }
 
   // 3. tag+class 能唯一标识
-  if (el.className && typeof el.className === 'string' && el.className.trim()) {
-    try {
-      var sel = tag + '.' + el.className.trim().split(/\s+/).join('.');
-      if (document.querySelectorAll(sel).length === 1) {
-        return '//' + tag + '[@class=\'' + el.className + '\']';
-      }
-    } catch (e) {}
+  var classes = xh.getClassList(el);
+  if (classes.length) {
+    var sel = tag + '.' + classes.join('.');
+    if (document.querySelectorAll(sel).length === 1) {
+      return '//' + tag + xh.classPredicate_(el);
+    }
   }
 
-  // 4. 向上找最近的 id 祖先，用 //*[@id='x']//tag 截断
+  // 4. 向上找最近的 id 祖先，用 //*[@id='x']//tag 截断。
+  //    必须校验最终表达式的唯一性：id 只保证祖先唯一，"//*[@id='x']//tag"
+  //    仍可能命中多个同名后代，此时不返回，继续向上找更近的锚点。
   var current = el.parentNode;
   while (current && current.nodeType === Node.ELEMENT_NODE) {
     if (current.id) {
-      return '//*[@id=\'' + current.id + '\']//' + tag;
+      var byId = '//*[@id=' + xh.literal_(current.id) + ']//' + tag;
+      if (xh.countMatches_(byId) === 1) {
+        return byId;
+      }
     }
     current = current.parentNode;
   }
 
-  // 5. 向上找最近的 class 祖先
+  // 5. 向上找最近的 class 祖先。同样校验最终表达式，
+  //    "//ul[..]//li" 会命中 ul 下所有 li，只看 ul 唯一是不够的。
   current = el.parentNode;
   while (current && current.nodeType === Node.ELEMENT_NODE) {
-    if (current.className && typeof current.className === 'string' && current.className.trim()) {
-      try {
-        var pTag = current.tagName.toLowerCase();
-        var pSel = pTag + '.' + current.className.trim().split(/\s+/).join('.');
-        if (document.querySelectorAll(pSel).length === 1) {
-          return '//' + pTag + '[@class=\'' + current.className + '\']//' + tag;
-        }
-      } catch (e) {}
+    if (xh.getClassList(current).length) {
+      var candidate = '//' + current.tagName.toLowerCase() +
+                      xh.classPredicate_(current) + '//' + tag;
+      if (xh.countMatches_(candidate) === 1) {
+        return candidate;
+      }
     }
     current = current.parentNode;
   }
@@ -132,17 +241,35 @@ xh.makeSmartQueryForElement = function(el) {
   return xh.makeQueryForElement(el);
 };
 
+/**
+ * 给命中节点加上高亮 class。
+ * 两个必须注意的点：
+ * 1. 只能给元素节点加。XPath 求值可能返回属性节点（img/@src）或文本节点（text()），
+ *    它们没有 classList，直接 add 会抛异常。
+ * 2. 必须用 classList.add 而不是 `className += ' ...'`：
+ *    SVG 元素的 className 是只读的 SVGAnimatedString，赋值会被静默忽略，
+ *    结果就是 SVG 元素永远高亮不上。
+ * @param {NodeList|Array} nodes 命中的节点集合
+ */
 xh.highlightNodes = function(nodes) {
   for (var i = 0, l = nodes.length; i < l; i++) {
-    nodes[i].className += ' chromexPathFinder';
+    if (nodes[i].nodeType === Node.ELEMENT_NODE) {
+      nodes[i].classList.add(HIGHLIGHT_CLASS);
+    }
   }
 };
 
+/**
+ * 清掉页面上所有高亮。
+ * 两处都改了：一是先把集合拷成静态数组再逐个移除，不再依赖 live NodeList
+ * （静态集合下 `while (els.length)` 永远退不出去）；二是用 classList.remove
+ * 而不是 `className.replace(' chromexPathFinder', '')` —— 字符串 replace 只能删掉
+ * 第一处，且高亮 class 是元素唯一 class 时前面没有空格，一处都删不掉。
+ */
 xh.clearHighlights = function() {
-  var els = document.getElementsByClassName('chromexPathFinder');
-  // Note: getElementsByClassName() returns a live NodeList.
-  while (els.length) {
-    els[0].className = els[0].className.replace(' chromexPathFinder', '');
+  var list = Array.prototype.slice.call(document.getElementsByClassName(HIGHLIGHT_CLASS));
+  for (var i = 0; i < list.length; i++) {
+    list[i].classList.remove(HIGHLIGHT_CLASS);
   }
 };
 
