@@ -34,7 +34,7 @@ Chrome 开发者工具扩展。在 DevTools 面板里**提取、编辑、分析 
 
 | 区域 | 作用 |
 |---|---|
-| **路径框** | 显示 XPath 表达式，**可以直接编辑**，改完停顿 0.2 秒自动出结果 |
+| **路径框** | 显示 XPath 表达式，**可以直接编辑**，改完停顿 0.2 秒自动出结果；支持 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` / `Ctrl+Y` 重做 |
 | **模式按钮** | 把路径框里**当前的**表达式在「智能缩写」和「完整路径」之间现算切换 |
 | **结果框** | 只读，实时显示路径框表达式的求值结果 |
 | **结果 (N)** | 本次表达式命中的**节点数量** |
@@ -60,6 +60,22 @@ Chrome 开发者工具扩展。在 DevTools 面板里**提取、编辑、分析 
 - 停顿约 0.2 秒后自动求值，无需按任何键
 - 表达式非法时结果框显示 `[INVALID XPATH EXPRESSION]`，节点计数归 0
 - 命中 0 个节点时结果框显示 `[NULL]`
+
+### 2.1 撤销 / 重做
+
+路径框内可直接用：
+
+| 快捷键 | 作用 |
+|---|---|
+| `Ctrl+Z` | 撤销一步 |
+| `Ctrl+Shift+Z` 或 `Ctrl+Y` | 重做一步 |
+
+- 连续敲击算**一个**撤销单位，不会让你为敲 20 个字符按 20 次
+- **能跨越面板自己的覆盖动作**：右键取了新元素、或点了「智能 / 原始」之后，
+  `Ctrl+Z` 依然能一步步退回覆盖前你手敲的内容
+  （浏览器的原生撤销在这一点上帮不上忙——面板写回路径框时会清空 textarea 的原生撤销栈，
+  那样按 `Ctrl+Z` 会完全没反应）
+- 撤销后如果又敲了新内容，重做记录会被丢弃，不会跳到已被覆盖的未来状态
 
 ### 3. 智能 / 原始 切换
 
@@ -96,7 +112,8 @@ Chrome 开发者工具扩展。在 DevTools 面板里**提取、编辑、分析 
 ├── _locales/              右键菜单与通知文案（zh_CN / en）
 ├── icons/                 16 / 48 / 128 图标
 ├── tests/
-│   └── highlight-verify.mjs  真实 DOM 回归验证（Node + linkedom，无需浏览器）
+│   ├── highlight-verify.mjs   页面高亮污染回归验证（Node + linkedom，无需浏览器）
+│   └── panel-undo-verify.mjs  路径框撤销 / 重做回归验证（同上）
 ├── AGENTS.md              维护者手册（改代码看这里）
 └── README.md              本文件
 ```
@@ -104,8 +121,10 @@ Chrome 开发者工具扩展。在 DevTools 面板里**提取、编辑、分析 
 ### 跑验证
 
 ```bash
-node --check content/content.js      # 语法自检
-node tests/highlight-verify.mjs      # 94 项断言，覆盖高亮污染 / 唯一性 / 清高亮
+node --check content/content.js         # 语法自检
+node --check panel.js                   # 面板侧语法自检
+node tests/highlight-verify.mjs         # 94 项断言，覆盖高亮污染 / 唯一性 / 清高亮
+node tests/panel-undo-verify.mjs        # 20 项断言，覆盖撤销 / 重做 / 栈边界
 ```
 
 ---
@@ -129,4 +148,5 @@ node tests/highlight-verify.mjs      # 94 项断言，覆盖高亮污染 / 唯�
 | 2026-09-26 | 按「四职责契约」重构交互：路径框改为可编辑并带 0.2 秒防抖实时求值；模式按钮改为对路径框当前表达式现算智能/原始（新增 `transform` 指令）；右键 `Get xPath` 改为直接覆盖路径框；删除面板侧的两份 XPath 快照缓存。新增 `AGENTS.md`、`README.md` |
 | 2026-09-26 | **修复高亮污染 bug**。此前生成的 XPath 会把扩展自己加的高亮 class `chromexPathFinder` 写进 `[@class='...']`，元素一高亮该谓词就全等失配，点「智能 / 原始」后表达式直接定位不到元素。现在改用 `contains(concat(' ', normalize-space(@class), ' '), ' class ')` 按 class 名匹配，多余 class 不影响结果。顺带修掉 SVG 元素高亮不上（`className` 是只读 `SVGAnimatedString`）、`clearHighlights` 删不干净（字符串 `replace` 只能删第一处）、智能缩写降级不校验最终唯一性三个缺陷 |
 | 2026-09-26 | 新增 `tests/highlight-verify.mjs`（Node + linkedom 真实 DOM，94 项断言），覆盖高亮污染、表达式唯一性、清高亮幂等性 |
+| 2026-09-27 | **路径框支持撤销 / 重做**（`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`）。此前 `Ctrl+Z` 形同失灵：面板右键取元素、点「智能 / 原始」时都会写回路径框，而程序化赋值会清空 textarea 的原生撤销栈，且该栈无法从 JS 恢复。现在面板自管一份历史栈，把用户编辑与程序化覆盖一并记入，连续敲击合并为一个撤销单位。新增 `tests/panel-undo-verify.mjs`（20 项断言） |
 | 2026-09-26 | 仓库卫生：`.gitignore` 提升到**仓库根目录**并覆盖 `.omo/`、`.codegraph`，不再把智能体运行期文件（会话续跑记录、codegraph 索引软链）提交进仓库；此前误提交的 6 个文件已从 git 历史中彻底抹除 |

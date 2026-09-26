@@ -106,7 +106,7 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 
 | 文件 | 职责 | 改什么动它 |
 |---|---|---|
-| `panel.js` | 面板 UI：路径框输入、模式按钮、结果框渲染 | 交互、防抖、按钮文字、面板布局 |
+| `panel.js` | 面板 UI：路径框输入、模式按钮、结果框渲染、路径框撤销栈 | 交互、防抖、撤销/重做、按钮文字、面板布局 |
 | `content/content.js` | 页面侧：XPath 生成、求值、高亮、回传 | XPath 生成算法、缩写策略、高亮样式 |
 | `background.js` | 右键菜单、消息路由、端口表 | 新增命令的路由、菜单项 |
 | `devtools.js` | 面板创建、端口连接与断线重连 | 面板注册、生命周期 |
@@ -136,6 +136,12 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 6. **表达式解析不出元素节点时不能改写路径框**。`transformQuery_` 遇到属性/文本节点或非法表达式时
    保持路径框原样，只刷新结果框显示 `[INVALID XPATH EXPRESSION]`。
    注意 `makeQueryForElement` 对 `img` 会追加 `/@src`，此时点「原始」得到的是属性节点，点「智能」会走这条降级路径。
+7. **`panel.js` 的 `historyStack` 不能删**。浏览器的原生撤销栈帮不上忙：
+   右键获取与模式按钮都会 `queryEl.value = ...`，而程序化赋值会把 textarea 的
+   原生撤销栈整个清空，且 JS 侧没有任何 API 能把它重建（实测 `Ctrl+Z` 与
+   `document.execCommand('undo')` 均为空操作）。所以只能自管历史栈。
+   同理，`applyHistory()` 里 `recordHistory()` **必须在越界检查之前**调用 ——
+   否则「刚敲完 0.2 秒内就按 Ctrl+Z」会因为那笔输入还没进栈而越界落空。
 
 ---
 
@@ -159,3 +165,4 @@ Chrome 开发者工具扩展（Manifest V3），在 DevTools 面板里提取、�
 | 2026-09-26 | 按「四职责契约」重构：路径框改为纯可编辑 + 200ms 防抖实时求值；模式按钮改为对路径框当前表达式现算（新增 `transform` 指令、`xh.resolveNode_`）；content script 用 `xh.report_()` 统一回传出口，删除 `smartQuery_`/`originalQuery` 快照与 `updateBar_`/`updateQueryAndBar_`；`panel.js` 移除 `keyup`/`mouseup` 盲发求值 |
 | 2026-09-26 | **修复高亮污染 bug**，CSS 版的同类问题（见 `Css-Selector-Tool`）。新增 `xh.getClassList()`（走 `getAttribute('class')`，剔除 `HIGHLIGHT_CLASS`），`elementsShareFamily` / `getElementIndex` / `makeQueryForElement` / `makeSmartQueryForElement` 统一走它；新增 `xh.literal_()` 做 XPath 字面量转义、`xh.classPredicate_()` 生成"按 class 名匹配"谓词、`xh.countMatches_()` 用 `document.evaluate` 做唯一性校验。`highlightNodes` 改用 `classList.add` 并只处理 `Node.ELEMENT_NODE`（XPath 会返回属性/文本节点，它们没有 `classList`），`clearHighlights` 改用 `classList.remove` + 静态快照。新增 `tests/highlight-verify.mjs`（94 项断言，全通过） |
 | 2026-09-26 | **仓库 git 卫生**。此前误把智能体运行期文件提交进仓库：`.omo/run-continuation/*.json`（会话续跑记录，5 个）与 `.codegraph`（指向 `~/.omo/codegraph` 的本机缓存软链，1 个）。处理：(1) `.gitignore` 提升到**仓库根目录**（原先只放在 `360 XPath查询工具/` 里，`.gitignore` 只对所在层级生效，根目录生成的文件仍会被提交），删除子目录那份重复规则，保证单一来源；(2) `git filter-repo --invert-paths` 从全部 6 个历史提交中抹除这 6 个路径，重写所有提交 SHA，`1.0` 标签重指向改写后的等价提交；(3) 远端需 `--force-with-lease` 强推，已克隆过的人必须重新 clone 或 `git fetch && git reset --hard origin/main` |
+| 2026-09-27 | **路径框新增撤销 / 重做**（`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`）。根因：右键获取与模式按钮都会写 `queryEl.value`，程序化赋值会清空 textarea 原生撤销栈（实测原生 `Ctrl+Z` 与 `execCommand('undo')` 均失效），而该栈无法从 JS 重建。新增 `historyStack` / `historyIndex` / `recordHistory()` / `applyHistory()` / `onQueryKeydown()`，把用户编辑与程序化覆盖一并记入历史；连续敲击在防抖落定时合并为一个撤销单位。新增 `tests/panel-undo-verify.mjs`（20 项断言，两个项目通用，自动识别 XPath / CSS 变体） |
